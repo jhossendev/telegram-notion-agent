@@ -49,15 +49,20 @@ export async function sendTelegramMessage(
     if (!res.ok) {
       const errText = await res.text();
       console.error(`Telegram API error (HTTP ${res.status}):`, errText);
-      if (res.status === 400 && parseMode !== 'Markdown') {
-        await fetch(url, {
+
+      // Fallback: If Telegram returned 400 Bad Request due to parse_mode syntax errors, retry sending plain text
+      if (res.status === 400) {
+        console.warn('Retrying Telegram message without formatting parse_mode...');
+        const retryRes = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             chat_id: chatId,
             text: stripHtmlTags(text),
+            reply_markup: body.reply_markup,
           }),
         });
+        return retryRes.ok;
       }
       return false;
     }
