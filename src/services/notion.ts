@@ -127,7 +127,7 @@ export async function createKnowledgeEntry(
 }
 
 /**
- * Searches the Notion Database for matching notes/links based on a text query.
+ * Searches the Notion Database using Notion Full-Text Search API with tokenized keyword fallback.
  */
 export async function searchNotionKnowledge(
   apiKey: string,
@@ -135,9 +135,54 @@ export async function searchNotionKnowledge(
   query: string
 ): Promise<NotionPageItem[]> {
   const cleanDbId = databaseId.replace(/-/g, '');
+  const trimmedQuery = query.trim();
 
+  if (!trimmedQuery) {
+    return getRecentNotionKnowledge(apiKey, databaseId, 5);
+  }
+
+  // 1. Primary: Notion Global Full-Text Search API (Supports fuzzy matching & word stemming)
   try {
-    const res = await fetch(`https://api.notion.com/v1/databases/${cleanDbId}/query`, {
+    const searchRes = await fetch('https://api.notion.com/v1/search', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Notion-Version': '2022-06-28',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        query: trimmedQuery,
+        filter: { value: 'page', property: 'object' },
+        page_size: 10,
+      }),
+    });
+
+    if (searchRes.ok) {
+      const searchData: any = await searchRes.json();
+      const results = (searchData.results || []).filter((page: any) => {
+        const parentDb = page.parent?.database_id?.replace(/-/g, '');
+        return !parentDb || parentDb === cleanDbId;
+      });
+
+      if (results.length > 0) {
+        return results.map((page: any) => parseNotionPage(page));
+      }
+    }
+  } catch (err) {
+    console.error('Notion Global Search API error:', err);
+  }
+
+  // 2. Secondary Fallback: Multi-keyword OR search in Database Query
+  try {
+    const keywords = trimmedQuery.split(/\s+/).filter((w) => w.length > 2);
+    const orFilters: any[] = [{ property: 'Name', title: { contains: trimmedQuery } }];
+
+    for (const kw of keywords) {
+      orFilters.push({ property: 'Name', title: { contains: kw } });
+      orFilters.push({ property: 'Summary', rich_text: { contains: kw } });
+    }
+
+    const dbRes = await fetch(`https://api.notion.com/v1/databases/${cleanDbId}/query`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
@@ -146,31 +191,30 @@ export async function searchNotionKnowledge(
       },
       body: JSON.stringify({
         filter: {
-          or: [
-            { property: 'Name', title: { contains: query } },
-            { property: 'Summary', rich_text: { contains: query } },
-          ],
+          or: orFilters,
         },
-        page_size: 5,
+        page_size: 10,
       }),
     });
 
-    if (!res.ok) {
-      throw new Error(`Notion query HTTP error ${res.status}`);
-    }
+    if (dbRes.ok) {
+      const dbData: any = await dbRes.json();
+      const items = (dbData.results || []).map((page: any) => parseNotionPage(page));
 
-    const data: any = await res.json();
-    return (data.results || []).map((page: any) => parseNotionPage(page));
+      if (items.length > 0) {
+        const uniqueMap = new Map<string, NotionPageItem>();
+        for (const item of items) {
+          if (!uniqueMap.has(item.id)) uniqueMap.set(item.id, item);
+        }
+        return Array.from(uniqueMap.values()).slice(0, 5);
+      }
+    }
   } catch (err) {
-    console.error('Notion query error, falling back to global search:', err);
-    const notion = new Client({ auth: apiKey });
-    const searchRes = await notion.search({
-      query,
-      filter: { property: 'object', value: 'page' },
-      page_size: 5,
-    });
-    return searchRes.results.map((page: any) => parseNotionPage(page));
+    console.error('Notion Database keyword query fallback error:', err);
   }
+
+  // 3. Fallback: Return recent items if search yields 0 matches
+  return getRecentNotionKnowledge(apiKey, databaseId, 5);
 }
 
 /**
