@@ -186,6 +186,7 @@ export function formatSummaryCard(
       : '📝';
 
   const formattedTags = tags.map((t) => `#${escapeHtml(t)}`).join(' ');
+  const cleanSummary = cleanSummaryText(summary);
 
   let card = `${typeEmoji} <b>Saved to Notion!</b>\n\n`;
   card += `📌 <b>Title:</b> <a href="${escapeHtml(notionUrl)}">${escapeHtml(title)}</a>\n`;
@@ -194,7 +195,7 @@ export function formatSummaryCard(
     card += `🔗 <b>Source:</b> <a href="${escapeHtml(originalUrl)}">Original Link</a>\n`;
   }
 
-  card += `\n📝 <b>Summary & Key Details:</b>\n${summary}\n\n`;
+  card += `\n📝 <b>Summary & Key Details:</b>\n${cleanSummary}\n\n`;
   if (formattedTags) {
     card += `🏷️ <b>Tags:</b> ${formattedTags}\n\n`;
   }
@@ -223,11 +224,13 @@ export function formatRecentItemsCard(items: NotionPageItem[]): string {
         : '📝';
 
     const tags = item.tags.map((t) => `#${escapeHtml(t)}`).join(' ');
+    const cleanSummary = cleanSummaryText(item.summary);
+
     text += `${index + 1}. ${emoji} <a href="${escapeHtml(item.notionUrl)}"><b>${escapeHtml(
       item.title
     )}</b></a>\n`;
-    if (item.summary) {
-      text += `   <i>${escapeHtml(item.summary.slice(0, 120))}...</i>\n`;
+    if (cleanSummary) {
+      text += `   <i>${escapeHtml(cleanSummary.slice(0, 120))}...</i>\n`;
     }
     if (tags) {
       text += `   🏷️ ${tags}\n`;
@@ -244,6 +247,15 @@ function escapeHtml(str: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function cleanSummaryText(str: string): string {
+  if (!str) return '';
+  return str
+    .replace(/<\/?b>/gi, '')
+    .replace(/<\/?strong>/gi, '')
+    .replace(/<\/?p>/gi, '')
+    .trim();
 }
 
 function stripHtmlTags(str: string): string {
