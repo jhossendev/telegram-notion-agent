@@ -1,7 +1,7 @@
 import { AISummaryResult, NotionPageItem } from '../types';
 import { ChatMessage } from './memory';
 
-const AI_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
 export type UserIntent = 'SAVE_NOTE' | 'CHAT_OR_QUERY';
 
@@ -98,7 +98,7 @@ Respond ONLY with either "CHAT_OR_QUERY" or "SAVE_NOTE".`;
 }
 
 /**
- * Uses Cloudflare Workers AI (Llama 3) to generate structured, high-value summaries.
+ * Uses Cloudflare Workers AI (Llama 3.3 70B) to generate structured, high-value summaries.
  */
 export async function generateSummaryAndTags(
   ai: any,
@@ -180,7 +180,7 @@ Respond ONLY with valid JSON in this exact structure:
   }
 
   return {
-    summary: `📌 <b>Overview:</b> ${content.slice(0, 250)}...`,
+    summary: `📌 Overview: ${content.slice(0, 250)}...`,
     tags: [itemType.toLowerCase()],
     suggestedTitle: title,
     type: itemType,
@@ -278,13 +278,23 @@ ${formattedContext}
       max_tokens: 800,
     });
 
-    return (
-      response?.response ||
-      response?.content ||
-      'I am here to help! Send me any question, link, or note.'
-    );
+    const aiAnswer = response?.response || response?.content;
+    if (aiAnswer && aiAnswer.trim()) {
+      return aiAnswer.trim();
+    }
   } catch (err: any) {
-    console.error('AI Q&A Error:', err);
-    return `⚠️ Error generating AI response: ${err.message || String(err)}`;
+    console.error('AI Q&A Execution Error:', err);
+    return `⚠️ Error executing AI model: ${err.message || String(err)}`;
   }
+
+  // Fallback if AI output empty but context exists
+  if (contextItems.length > 0) {
+    let fallbackMsg = `📚 **Here are matching items from your Notion database:**\n\n`;
+    contextItems.forEach((item, idx) => {
+      fallbackMsg += `${idx + 1}. **[${item.title}](${item.notionUrl})**\n${item.summary}\n\n`;
+    });
+    return fallbackMsg.trim();
+  }
+
+  return `🤖 I checked your Notion database for "${question}". No matching notes were found.`;
 }
