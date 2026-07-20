@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "telegram-notion-agent",
+  "main": "src/index.ts",
+  "workers_dev": true,
+  "compatibility_date": "2026-07-20",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "MEMORY",
+      "id": "e72e848eb58c4dac8ed1b4cbd49f1bd2"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
