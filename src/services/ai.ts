@@ -1,7 +1,7 @@
 import { AISummaryResult, NotionPageItem } from '../types';
 import { ChatMessage } from './memory';
 
-const LLAMA_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const AI_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 
 export type UserIntent = 'SAVE_NOTE' | 'CHAT_OR_QUERY';
 
@@ -82,7 +82,7 @@ Message: "${trimmed.slice(0, 300)}"
 Respond ONLY with either "CHAT_OR_QUERY" or "SAVE_NOTE".`;
 
   try {
-    const response: any = await ai.run(LLAMA_MODEL, {
+    const response: any = await ai.run(AI_MODEL, {
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.1,
       max_tokens: 10,
@@ -136,7 +136,7 @@ Respond ONLY with valid JSON in this exact structure:
 }`;
 
   try {
-    const response: any = await ai.run(LLAMA_MODEL, {
+    const response: any = await ai.run(AI_MODEL, {
       messages: [
         { role: 'system', content: 'You are an AI assistant that outputs strictly valid JSON.' },
         { role: 'user', content: prompt },
@@ -266,7 +266,7 @@ ${formattedContext}
 """`;
 
   try {
-    const response: any = await ai.run(LLAMA_MODEL, {
+    const response: any = await ai.run(AI_MODEL, {
       messages: [
         {
           role: 'system',
