@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { parseTelegramUpdate, formatSummaryCard, formatRecentItemsCard } from './telegram';
+import {
+  parseTelegramUpdate,
+  formatSummaryCard,
+  formatRecentItemsCard,
+  isExplicitDeleteRequest,
+} from './telegram';
 
 describe('Telegram Service Unit Tests', () => {
   it('should correctly parse valid Telegram webhook updates', () => {
@@ -59,5 +64,30 @@ describe('Telegram Service Unit Tests', () => {
     expect(card).toContain('Recent Knowledge Base Items (1)');
     expect(card).toContain('Article 1');
     expect(card).toContain('#web');
+  });
+});
+
+describe('isExplicitDeleteRequest', () => {
+  it('accepts an imperative delete command', () => {
+    expect(isExplicitDeleteRequest('Delete the YouTube note')).toBe(true);
+    expect(isExplicitDeleteRequest('delete it')).toBe(true);
+    expect(isExplicitDeleteRequest('Please archive the Cloudflare note')).toBe(true);
+    expect(isExplicitDeleteRequest('can you remove recent note')).toBe(true);
+  });
+
+  it('rejects a question about deleting', () => {
+    expect(isExplicitDeleteRequest('how do I delete a note?')).toBe(false);
+    expect(isExplicitDeleteRequest('can you remove a saved note?')).toBe(false);
+  });
+
+  it('rejects a negated sentence', () => {
+    expect(isExplicitDeleteRequest('do not delete anything')).toBe(false);
+    expect(isExplicitDeleteRequest("don't delete anything")).toBe(false);
+    expect(isExplicitDeleteRequest('never archive my notes')).toBe(false);
+  });
+
+  it('rejects text that only mentions a delete word inside another sentence', () => {
+    expect(isExplicitDeleteRequest('I just saved a note about how to delete rows in SQL')).toBe(false);
+    expect(isExplicitDeleteRequest('what did I archive last week')).toBe(false);
   });
 });

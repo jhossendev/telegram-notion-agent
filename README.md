@@ -6,7 +6,7 @@ It acts as your personal AI knowledge capture & retrieval assistant:
 1. **🔗 Link Scraping & Summarization**: Send any link (webpages, articles, YouTube videos). Automatically scrapes page metadata, extracts YouTube oEmbed details, generates structured AI summaries with category tags, and creates formatted entries in your Notion Database.
 2. **🧠 Supermemory (Multi-Turn Chat)**: Persists conversation memory in Cloudflare KV so you can ask follow-up questions (*"Can you delete it?"*, *"Tell me more about that note"*).
 3. **🔍 Interactive & Full-Text Search**: Use `/search` or `/search <query>` to perform full-text Notion search with tokenized fallback matching.
-4. **🗑️ Delete & Archive**: Delete or archive notes from Notion directly via natural language commands (*"Delete the YouTube note"*).
+4. **🗑️ Delete & Archive**: Delete or archive notes from Notion with a natural language command (*"Delete the YouTube note"*). The bot shows the page it will archive and waits for a confirmation button, so a question or a negated sentence never removes a note.
 5. **📚 Recent Items**: Use `/recent` to view your 5 latest saved items.
 6. **🔒 Private & Secure**: Restrict access to your specific Telegram User ID.
 
@@ -83,7 +83,7 @@ npm run deploy
 | `<URL>` | Scrapes page/video, generates AI summary, and saves to Notion |
 | `note: <text>` / `/save <text>` | Prompts confirmation preview card to save note to Notion |
 | `/search` / `/search <query>` | Performs full-text search across Notion database |
-| `Delete it` / `Delete <title>` | Archives/deletes note from Notion workspace |
+| `Delete it` / `Delete <title>` | Shows a confirmation card with the target page, then archives that note from the Notion workspace |
 | `/recent` | Returns 5 most recently saved Notion entries |
 | `/help` / `/start` | Displays interactive menu & usage guide |
 
