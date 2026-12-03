@@ -266,3 +266,19 @@ function cleanSummaryText(str: string): string {
 function stripHtmlTags(str: string): string {
   return str.replace(/<[^>]+>/g, '');
 }
+
+/**
+ * Detects an explicit delete command. A question about deleting or a sentence
+ * that negates it is not a command, so it must not start a destructive flow.
+ */
+export function isExplicitDeleteRequest(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) return false;
+  if (normalized.includes('?')) return false;
+  if (/\b(don't|dont|do not|never|not|nothing)\b/.test(normalized)) return false;
+
+  return (
+    /^(please\s+)?(delete|remove|archive|trash)\b/.test(normalized) ||
+    /^(please\s+)?(can|could|would|will)\s+you\s+(delete|remove|archive|trash)\b/.test(normalized)
+  );
+}

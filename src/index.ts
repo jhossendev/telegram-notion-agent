@@ -8,6 +8,7 @@ import {
   answerCallbackQuery,
   formatSummaryCard,
   formatRecentItemsCard,
+  isExplicitDeleteRequest,
 } from './services/telegram';
 import { scrapeUrl } from './services/scraper';
 import { generateSummaryAndTags, answerQueryWithContext } from './services/ai';
@@ -20,6 +21,8 @@ import {
 import { getChatMemory, addMessageToMemory } from './services/memory';
 
 const app = new Hono<{ Bindings: Env }>();
+
+const PENDING_DELETE_TTL = 900;
 
 // Health Check Endpoint
 app.get('/', (c) => {
@@ -70,7 +73,7 @@ app.post('/webhook', async (c) => {
 • 🔍 <b>Search Notion:</b> Type <code>/search</code> to search your Notion database.
 • 💬 <b>Plain Text:</b> Send any message to discuss conversationally with AI.
 • 📝 <b>Save Notes:</b> Type <code>note: &lt;text&gt;</code> or <code>/save &lt;text&gt;</code> to confirm & save to Notion.
-• 🗑️ <b>Delete Notes:</b> Tell me to <i>"Delete recent note"</i> or <i>"Delete the YouTube note"</i>.
+• 🗑️ <b>Delete Notes:</b> Tell me to <i>"Delete recent note"</i> or <i>"Delete the YouTube note"</i>. I show the target page and wait for your confirmation.
 • 📚 <b>View Recent:</b> Type <code>/recent</code>`;
           await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, cb.chatId, helpMsg);
           return;
@@ -84,6 +87,61 @@ app.post('/webhook', async (c) => {
             cb.messageId,
             '❌ <b>Note saving cancelled.</b>'
           );
+          return;
+        }
+
+        if (cb.data.startsWith('cancel_delete')) {
+          const cancelledId = cb.data.split(':')[1] || '';
+          await answerCallbackQuery(env.TELEGRAM_BOT_TOKEN, cb.id, 'Cancelled');
+          if (cancelledId) {
+            await env.MEMORY.delete(`pending_delete_${cb.chatId}_${cancelledId}`);
+          }
+          await editTelegramMessage(
+            env.TELEGRAM_BOT_TOKEN,
+            cb.chatId,
+            cb.messageId,
+            '❌ <b>Delete cancelled.</b> Nothing was removed from Notion.'
+          );
+          return;
+        }
+
+        if (cb.data.startsWith('confirm_delete')) {
+          await answerCallbackQuery(env.TELEGRAM_BOT_TOKEN, cb.id, 'Archiving in Notion...');
+
+          // The page id travels in the button, so a card that a newer request superseded
+          // still archives the page that it names.
+          const targetId = cb.data.split(':')[1] || '';
+          const pendingKey = targetId ? `pending_delete_${cb.chatId}_${targetId}` : '';
+          const pendingRaw = pendingKey ? await env.MEMORY.get(pendingKey) : null;
+          let pending: { title?: string; notionUrl?: string } | null = null;
+          try {
+            pending = pendingRaw ? JSON.parse(pendingRaw) : null;
+          } catch {
+            pending = null;
+          }
+
+          if (!pendingKey || !pending) {
+            await editTelegramMessage(
+              env.TELEGRAM_BOT_TOKEN,
+              cb.chatId,
+              cb.messageId,
+              '⚠️ <b>This delete request expired.</b> Send the delete command again.'
+            );
+            return;
+          }
+
+          await env.MEMORY.delete(pendingKey);
+
+          const archived = await archiveNotionPage(env.NOTION_API_KEY, targetId);
+          const title = pending.title || 'Untitled Note';
+          const deleteResp = archived
+            ? `🗑️ <b>Deleted from Notion!</b>\n\nArchived note: <a href="${escapeHtml(
+                pending.notionUrl || ''
+              )}">${escapeHtml(title)}</a>`
+            : '⚠️ Failed to delete note from Notion. Please try again.';
+
+          await editTelegramMessage(env.TELEGRAM_BOT_TOKEN, cb.chatId, cb.messageId, deleteResp);
+          await addMessageToMemory(env.MEMORY, cb.chatId, 'assistant', deleteResp);
           return;
         }
 
@@ -374,18 +432,12 @@ I remember our conversations and am linked directly to your Notion database.
         // Retrieve Chat Memory from KV
         const chatHistory = await getChatMemory(env.MEMORY, msg.chatId);
 
-        // Check if user is asking to DELETE or ARCHIVE a note
-        const isDeleteIntent =
-          lowerText.includes('delete') ||
-          lowerText.includes('remove') ||
-          lowerText.includes('archive') ||
-          lowerText.includes('trash');
-
-        if (isDeleteIntent) {
+        // Check if the user gave an explicit DELETE or ARCHIVE command
+        if (isExplicitDeleteRequest(text)) {
           const recentItems = await getRecentNotionKnowledge(env.NOTION_API_KEY, env.NOTION_DATABASE_ID, 5);
 
           if (recentItems.length > 0) {
-            // Find target item from history or pick the most recent one
+            // Find the target from the message, or fall back to the most recent item
             let targetItem = recentItems[0];
             for (const item of recentItems) {
               if (lowerText.includes(item.type.toLowerCase()) || lowerText.includes(item.title.toLowerCase())) {
@@ -394,15 +446,27 @@ I remember our conversations and am linked directly to your Notion database.
               }
             }
 
-            const success = await archiveNotionPage(env.NOTION_API_KEY, targetItem.id);
-            const deleteResp = success
-              ? `🗑️ **Deleted from Notion!**\n\nSuccessfully archived note: **[${targetItem.title}](${targetItem.notionUrl})**.`
-              : `⚠️ Failed to delete note from Notion. Please try again.`;
+            // Archiving is destructive, so it waits for a button that names the target page.
+            await env.MEMORY.put(
+              `pending_delete_${msg.chatId}_${targetItem.id}`,
+              JSON.stringify({ title: targetItem.title, notionUrl: targetItem.notionUrl }),
+              { expirationTtl: PENDING_DELETE_TTL }
+            );
 
-            await sendTelegramMessage(env.TELEGRAM_BOT_TOKEN, msg.chatId, deleteResp, 'Markdown');
-
-            await addMessageToMemory(env.MEMORY, msg.chatId, 'user', text);
-            await addMessageToMemory(env.MEMORY, msg.chatId, 'assistant', deleteResp);
+            await sendTelegramMessage(
+              env.TELEGRAM_BOT_TOKEN,
+              msg.chatId,
+              `🗑️ <b>Confirm delete?</b>\n\nThis moves the note to the Notion trash:\n\n📌 <b>${escapeHtml(
+                targetItem.title
+              )}</b>\n${escapeHtml(targetItem.notionUrl)}`,
+              'HTML',
+              [
+                [
+                  { text: '🗑️ Delete from Notion', callback_data: `confirm_delete:${targetItem.id}` },
+                  { text: '❌ Cancel', callback_data: `cancel_delete:${targetItem.id}` },
+                ],
+              ]
+            );
             return;
           }
         }
